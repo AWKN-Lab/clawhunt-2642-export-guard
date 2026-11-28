@@ -112,7 +112,7 @@ def _copy_repo_with_from_import(tmp_prefix, extra_body, route_extra_import):
     return tmp, repo
 
 
-def test_m15_from_import_submodule_is_traced():
+def test_m15_from_import_traced():
     tmp, repo = _copy_repo_with_from_import(
         "sai-guard-from-import-",
         '"""Shared helper reached only via from-import (M15)."""\n\n\ndef extra_value():\n    return 42\n',
@@ -124,7 +124,7 @@ def test_m15_from_import_submodule_is_traced():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_m15_guard_fails_on_from_import_submodule_outbound_reference():
+def test_m15_from_import_submodule_outbound_fails():
     tmp, repo = _copy_repo_with_from_import(
         "sai-guard-from-import-outbound-",
         '"""Shared helper reached only via from-import (M15)."""\n\nclient = SmsClient()\n',
