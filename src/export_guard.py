@@ -12,6 +12,11 @@ Amount comparison (M2): every amount_cents must be a real integer (bool,
 float and str are refused, never coerced with int()); the chapter 7 table
 is compared line by line against the quote document's own calc record.
 
+Missing amount source (M14): a missing calc record, a missing or empty
+quote.calc, an empty/blank/non-string quote_id, or an illegal benefit_ids
+entry is refused with 422, never passed through. An empty ID binds to
+nothing, not even to another empty ID.
+
 Real footers (M3): the PDF footer lives in its own content stream object,
 drawn at the bottom of the page, separate from the body stream; the DOCX
 footer lives in word/footer1.xml, referenced from the section properties.
@@ -32,6 +37,8 @@ REASON_QUOTE_MISMATCH = "quote_mismatch"
 REASON_BENEFIT_MISSING = "benefit_missing"
 REASON_AMOUNT_NOT_INTEGER = "amount_not_integer"
 REASON_AMOUNT_MISMATCH = "amount_mismatch"
+REASON_QUOTE_CALC_MISSING = "quote_calc_missing"
+REASON_BENEFIT_ID_INVALID = "benefit_id_invalid"
 
 REQUIRED_HUMAN_SECTIONS = ["executive_summary", "client_background", "service_plan"]
 
@@ -70,6 +77,15 @@ def missing_human_sections(proposal: dict) -> list:
     return [s for s in REQUIRED_HUMAN_SECTIONS if not str(filled.get(s, "")).strip()]
 
 
+def _valid_ref_id(value) -> bool:
+    """A reference ID binds only when it is a non-blank string.
+
+    Empty, blank, or non-string IDs never bind — not even to another
+    empty ID, so "" == "" must not pass a reference check.
+    """
+    return isinstance(value, str) and bool(value.strip())
+
+
 def validate_amount_cents(value) -> int:
     """Amounts must already be integers; never coerce with int().
 
@@ -93,18 +109,29 @@ def compare_quote_calc(quote_calc: dict, quote: dict) -> list:
     """Bind the calculation to the quote document and compare amounts.
 
     Returns failing reason codes (empty when everything matches):
-    - quote_mismatch: the calc's quote_id is not the quote's quote_id.
+    - quote_calc_missing: the calc record itself is missing, or the
+      quote document carries no usable calc (missing, not a record,
+      or without lines) — there is no amount source to compare against.
+    - quote_mismatch: a quote_id is empty, blank, or not a string, or
+      the calc's quote_id is not the quote's quote_id.
     - amount_not_integer: any amount in either record is not an integer.
     - amount_mismatch: the calc lines differ from the quote's own calc.
+
+    A missing amount source is refused here, never passed through:
+    returning early with no reasons would let an unchecked export out.
     """
     reasons = []
-    if quote_calc is None:
+    if quote_calc is None or not isinstance(quote_calc, dict):
+        return [REASON_QUOTE_CALC_MISSING]
+    if quote is None or not isinstance(quote, dict):
+        return [REASON_QUOTE_MISMATCH]
+    if not _valid_ref_id(quote_calc.get("quote_id")) or not _valid_ref_id(quote.get("quote_id")):
         return [REASON_QUOTE_MISMATCH]
     if quote_calc.get("quote_id") != quote.get("quote_id"):
         return [REASON_QUOTE_MISMATCH]
     source_calc = quote.get("calc")
-    if source_calc is None:
-        return reasons
+    if not isinstance(source_calc, dict) or not source_calc.get("lines"):
+        return [REASON_QUOTE_CALC_MISSING]
     try:
         calc_lines = _calc_lines(quote_calc)
         source_lines = _calc_lines(source_calc)
@@ -120,9 +147,11 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
     """Run every pre-export check; return the list of failing reason codes.
 
     Reference binding: the quote must be the quote the proposal cites
-    (proposal.quote_id == quote.quote_id); the calc, when supplied, must
-    belong to the same quote and match its amounts; every benefit_id the
-    proposal cites must have a record, and that record must be published.
+    (proposal.quote_id == quote.quote_id, both non-blank strings); the
+    calc is always checked — a missing calc record is refused with
+    quote_calc_missing, it is not skipped; every benefit_id the
+    proposal cites must be a non-blank string with a record, and that
+    record must be published.
     """
     reasons = []
     if unchecked_claims(proposal):
@@ -131,18 +160,28 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
         reasons.append(REASON_HUMAN_SECTION_MISSING)
     if quote is None:
         reasons.append(REASON_QUOTE_VOIDED)
+    elif not _valid_ref_id(proposal.get("quote_id")) or not _valid_ref_id(quote.get("quote_id")):
+        reasons.append(REASON_QUOTE_MISMATCH)
     elif quote.get("quote_id") != proposal.get("quote_id"):
         reasons.append(REASON_QUOTE_MISMATCH)
     elif quote.get("status") != "approved" or quote.get("voided", False):
         reasons.append(REASON_QUOTE_VOIDED)
-    if quote_calc is not None and quote is not None:
+    if quote_calc is None:
+        if REASON_QUOTE_CALC_MISSING not in reasons:
+            reasons.append(REASON_QUOTE_CALC_MISSING)
+    elif quote is not None:
         for reason in compare_quote_calc(quote_calc, quote):
             if reason not in reasons:
                 reasons.append(reason)
     cited = proposal.get("benefit_ids")
     if isinstance(cited, list):
+        if any(not _valid_ref_id(entry) for entry in cited):
+            if REASON_BENEFIT_ID_INVALID not in reasons:
+                reasons.append(REASON_BENEFIT_ID_INVALID)
         by_id = {b.get("benefit_id"): b for b in (benefits or [])}
         for benefit_id in cited:
+            if not _valid_ref_id(benefit_id):
+                continue
             record = by_id.get(benefit_id)
             if record is None:
                 if REASON_BENEFIT_MISSING not in reasons:
@@ -150,6 +189,8 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
             elif record.get("status") != "published":
                 if REASON_BENEFIT_UNPUBLISHED not in reasons:
                     reasons.append(REASON_BENEFIT_UNPUBLISHED)
+    elif cited is not None:
+        reasons.append(REASON_BENEFIT_ID_INVALID)
     else:
         for benefit in benefits or []:
             if benefit.get("status") != "published":

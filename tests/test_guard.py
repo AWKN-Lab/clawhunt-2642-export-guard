@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from src.guard import SAI_ROOT, guard_check, list_sai_routes, scan_sai_module
+from src.guard import SAI_ROOT, GuardError, guard_check, list_sai_routes, scan_sai_module
 
 GUARD_RUNS = 2  # AC3 asks for two runs of the guard evidence
 
@@ -87,5 +87,84 @@ def test_m4_guard_fails_on_shared_dependency_outbound_reference():
             guard_check(repo / "app" / "modules" / "sai", repo)
         assert "app/shared/formatting.py" in str(excinfo.value)
         assert "SmsClient" in str(excinfo.value)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+# ---- M15 (31st batch round-2 rework): from-import submodules are traced,
+# and an unparsable file blocks the guard instead of being skipped ----
+
+def _copy_repo_with_from_import(tmp_prefix, extra_body, route_extra_import):
+    """Throwaway repo copy whose SAI route reaches a shared module only
+    via ``from app.shared import <name>`` (the form the old guard missed:
+    it resolved only the package, never the alias as a submodule)."""
+    build_root = Path(__file__).resolve().parent.parent
+    tmp = Path(tempfile.mkdtemp(prefix=tmp_prefix))
+    repo = tmp / "repo"
+    shutil.copytree(
+        build_root, repo,
+        ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", ".git", ".tmp-pip"),
+    )
+    (repo / "app" / "shared" / "extra.py").write_text(extra_body)
+    routes = repo / "app" / "modules" / "sai" / "routes.py"
+    routes.write_text(routes.read_text().replace(
+        "from app.shared.formatting import format_proposal_no",
+        route_extra_import + "\nfrom app.shared.formatting import format_proposal_no"))
+    return tmp, repo
+
+
+def test_m15_from_import_submodule_is_traced():
+    tmp, repo = _copy_repo_with_from_import(
+        "sai-guard-from-import-",
+        '"""Shared helper reached only via from-import (M15)."""\n\n\ndef extra_value():\n    return 42\n',
+        "from app.shared import extra")
+    try:
+        result = guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "app/shared/extra.py" in result["scanned_files"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_m15_guard_fails_on_from_import_submodule_outbound_reference():
+    tmp, repo = _copy_repo_with_from_import(
+        "sai-guard-from-import-outbound-",
+        '"""Shared helper reached only via from-import (M15)."""\n\nclient = SmsClient()\n',
+        "from app.shared import extra")
+    try:
+        with pytest.raises(AssertionError) as excinfo:
+            guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "app/shared/extra.py" in str(excinfo.value)
+        assert "SmsClient" in str(excinfo.value)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _copy_repo_with_broken_file(tmp_prefix):
+    build_root = Path(__file__).resolve().parent.parent
+    tmp = Path(tempfile.mkdtemp(prefix=tmp_prefix))
+    repo = tmp / "repo"
+    shutil.copytree(
+        build_root, repo,
+        ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", ".git", ".tmp-pip"),
+    )
+    (repo / "app" / "modules" / "sai" / "broken.py").write_text("def broken(:\n")
+    return tmp, repo
+
+
+def test_m15_syntax_error_blocks_guard():
+    tmp, repo = _copy_repo_with_broken_file("sai-guard-syntax-")
+    try:
+        with pytest.raises(GuardError) as excinfo:
+            guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "broken.py" in str(excinfo.value)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_m15_list_routes_fails_on_syntax_error():
+    tmp, repo = _copy_repo_with_broken_file("sai-guard-syntax-routes-")
+    try:
+        with pytest.raises(GuardError) as excinfo:
+            list_sai_routes(repo / "app" / "modules" / "sai")
+        assert "broken.py" in str(excinfo.value)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

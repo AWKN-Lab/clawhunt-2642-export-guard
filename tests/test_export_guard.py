@@ -119,7 +119,7 @@ def test_ac2_unapproved_quote_status_returns_422(fixtures):
 
 def test_ac2_approved_quote_passes(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
-    assert pre_export_checks(proposal, quote_doc, benefits) == []
+    assert pre_export_checks(proposal, quote_doc, benefits, calc) == []
 
 
 def test_ac2_claims_unchecked_returns_422(fixtures):
@@ -240,14 +240,14 @@ def test_empty_claims_list_passes(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["ai_chapters"] = []
-    assert pre_export_checks(proposal, quote_doc, benefits) == []
+    assert pre_export_checks(proposal, quote_doc, benefits, calc) == []
 
 
 def test_blank_human_section_counts_as_missing(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["human_sections"]["service_plan"] = "   "
-    reasons = pre_export_checks(proposal, quote_doc, benefits)
+    reasons = pre_export_checks(proposal, quote_doc, benefits, calc)
     assert "human_section_missing" in reasons
 
 
@@ -392,3 +392,82 @@ def test_m3_docx_footer_is_real_footer_part(fixtures):
     assert FOOTER not in document_xml
     assert "footerReference" in document_xml
     assert "/word/footer1.xml" in content_types
+
+# ---- M14 (31st batch round-2 rework): missing amount source, empty IDs,
+# and illegal benefit entries are refused, never passed through ----
+
+def test_m14_missing_quote_calc_rejected(fixtures):
+    proposal, quote_doc, _, benefits = fixtures
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, benefits, None)
+    assert excinfo.value.status == 422
+    assert "quote_calc_missing" in excinfo.value.reasons
+
+
+def test_m14_missing_source_calc_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    quote_doc = copy.deepcopy(quote_doc)
+    del quote_doc["calc"]
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "quote_calc_missing" in excinfo.value.reasons
+
+
+def test_m14_empty_source_calc_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    quote_doc = copy.deepcopy(quote_doc)
+    quote_doc["calc"] = {"quote_id": quote_doc["quote_id"], "lines": []}
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "quote_calc_missing" in excinfo.value.reasons
+
+
+@pytest.mark.parametrize("bad_id", ["", "   ", 123, None])
+def test_m14_empty_or_non_string_quote_id_rejected(fixtures, bad_id):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    quote_doc = copy.deepcopy(quote_doc)
+    proposal["quote_id"] = bad_id
+    quote_doc["quote_id"] = bad_id
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "quote_mismatch" in excinfo.value.reasons
+
+
+def test_m14_empty_calc_quote_id_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    calc = copy.deepcopy(calc)
+    calc["quote_id"] = ""
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "quote_mismatch" in excinfo.value.reasons
+
+
+@pytest.mark.parametrize("bad_entry", ["", "   ", 123, None])
+def test_m14_illegal_benefit_entry_rejected(fixtures, bad_entry):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    proposal["benefit_ids"] = ["B-01", bad_entry]
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "benefit_id_invalid" in excinfo.value.reasons
+
+
+def test_m14_benefit_ids_not_a_list_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    proposal["benefit_ids"] = "B-01"
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "benefit_id_invalid" in excinfo.value.reasons
+
+
+def test_m14_valid_references_pass(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    assert pre_export_checks(proposal, quote_doc, benefits, calc) == []

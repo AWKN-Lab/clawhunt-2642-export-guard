@@ -1,6 +1,6 @@
 # ClawHunt #2642 (S5-SAI-042) rework log, 2026-11-28
 # Python 3.12.3 | pytest 9.2.0 | pypdf 6.21.4
-# source command output: 2642-mutation-20261128-返工.log
+# source command output: 2642-mutation-20261128-第二轮返工.log
 # ---
 M1 caught: tests/test_export_guard.py::test_ac1_draft_export_returns_409 failed as expected on mutated copy
 M2 caught: tests/test_export_guard.py::test_ac2_voided_quote_returns_422_quote_voided failed as expected on mutated copy

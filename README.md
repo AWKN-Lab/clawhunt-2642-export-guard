@@ -24,7 +24,12 @@ module.
   - Pre-export checks run again at export time; any failure returns **422**
     with reason codes: `claims_unchecked`, `human_section_missing`,
     `quote_voided`, `benefit_unpublished`, plus `quote_mismatch`,
-    `benefit_missing`, `amount_not_integer`, `amount_mismatch`.
+    `benefit_missing`, `amount_not_integer`, `amount_mismatch`,
+    `quote_calc_missing` (no amount source: calc record missing, or the
+    quote carries no usable calc), and `benefit_id_invalid` (an empty,
+    blank, or non-string entry in `benefit_ids`, or `benefit_ids` not a
+    list). A missing amount source is refused, never passed through, and
+    an empty quote_id binds to nothing, not even to another empty ID.
   - The exported file carries a real footer: the PDF footer is its own
     content-stream object at the bottom of the page; the DOCX footer is
     `word/footer1.xml`, referenced from the section properties. Both are
@@ -39,6 +44,10 @@ module.
   WeChat, or mini-program message entry point in this module.
   Guard scope, stated exactly: only the SAI module plus its traced local
   imports are scanned; dynamic imports and third-party packages are not.
+  `from package import submodule` resolves the alias as a submodule too,
+  so a shared dependency reached only through that form is still traced.
+  A file the guard cannot parse blocks the guard (fail-closed), never
+  passes by being silently skipped.
 
 ## Run
 
@@ -51,7 +60,7 @@ Expected output ends with `SELFTEST: PASS`.
 Individual commands:
 
 ```bash
-python3 -m pytest tests/ -q            # 44 tests
+python3 -m pytest tests/ -q            # 62 tests
 python3 scripts/mutation_check.py      # 8 mutations, all caught
 python3 scripts/check_guard.py         # guard, run twice (3 routes, 5 files)
 python3 scripts/check_export.py        # PDF/DOCX footer check (PyPDF + zipfile)
@@ -63,7 +72,7 @@ python3 scripts/make_manifest.py --check
 `evidence/` holds the real run logs of this revision, each headed with the
 tool versions used (Python 3.12.3, pytest 9.2.0, pypdf 6.21.4):
 
-- `pytest-20261128.log` — full pytest run, 44 passed
+- `pytest-20261128.log` — full pytest run, 62 passed
 - `mutation-20261128.log` — mutation self-proof, 8/8 caught
 - `guard-20261128.log` — outbound guard, two runs
 - `export-check-20261128.log` — PDF/DOCX footer verification
@@ -76,9 +85,10 @@ tool versions used (Python 3.12.3, pytest 9.2.0, pypdf 6.21.4):
 - `app/modules/sai/` — sample SAI module (export route + quote calc stub)
 - `data/` — fictional proposal, quote, benefits (`fictional_samples.md`)
 - `schema/export.schema.json` — shape of the export result
-- `tests/` — 44 tests covering all 4 acceptance criteria, boundaries, and
+- `tests/` — 62 tests covering all 4 acceptance criteria, boundaries, and
   the 31st-batch rework (reference binding, amount comparison, real-footer
-  verification with independent parsers, shared-dependency guard counterexample)
+  verification with independent parsers, shared-dependency guard counterexample,
+  missing-amount-source refusal, from-import submodule tracing, parse-failure blocking)
 - `scripts/` — mutation self-proof, guard check, export check, MANIFEST tool
 - `evidence/` — real run logs of this revision (pytest, mutation, guard, export check)
 

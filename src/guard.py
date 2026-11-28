@@ -13,6 +13,12 @@ It does not scan the whole repository, it does not resolve dynamic imports
 installed packages. A forbidden token in a shared module that SAI imports
 is a violation; a forbidden token in a module SAI never imports is out of
 scope and is not claimed as checked.
+
+Static imports (M15): ``from package import submodule`` resolves the
+alias as a submodule too, not just the package, so a shared dependency
+reached only through that form is still traced. A file the guard cannot
+parse blocks the guard (GuardError naming the file) instead of being
+silently skipped: fail-closed, never fail-open.
 """
 
 from __future__ import annotations
@@ -41,8 +47,21 @@ FORBIDDEN_TOKENS = (
 )
 
 
+class GuardError(Exception):
+    """Guard failure: a file the guard must read cannot be parsed."""
+
+
 def _parse(path: Path):
-    return ast.parse(path.read_text(encoding="utf-8"))
+    """Parse one file. A file that cannot be parsed blocks the guard.
+
+    Raises GuardError naming the file on SyntaxError or undecodable
+    bytes: fail-closed, so a broken or evasive file can never pass by
+    being silently skipped.
+    """
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError) as exc:
+        raise GuardError("guard: cannot parse %s: %s" % (path, exc)) from exc
 
 
 def _resolve_module(module: str, repo_root: Path):
@@ -59,18 +78,21 @@ def _resolve_module(module: str, repo_root: Path):
 
 
 def _local_imports(path: Path, repo_root: Path) -> list:
-    """Local modules imported by one file (AST-based, incl. relative)."""
-    try:
-        tree = _parse(path)
-    except SyntaxError:
-        return []
+    """Local modules imported by one file (AST-based, incl. relative).
+
+    Raises GuardError when the file cannot be parsed: fail-closed, never
+    silently skipped. ``from package import submodule`` resolves every
+    alias as a submodule as well as the package itself, so a shared
+    dependency reached only through that form is still traced.
+    """
+    tree = _parse(path)
     found = []
     package = path.parent.relative_to(repo_root).parts
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 target = _resolve_module(alias.name, repo_root)
-                if target is not None:
+                if target is not None and target not in found:
                     found.append(target)
         elif isinstance(node, ast.ImportFrom):
             level = node.level or 0
@@ -79,10 +101,16 @@ def _local_imports(path: Path, repo_root: Path) -> list:
             else:
                 base = []
             mod = (node.module or "").split(".") if node.module else []
-            full = ".".join(base + mod)
-            if full:
-                target = _resolve_module(full, repo_root)
-                if target is not None:
+            prefix = base + mod
+            if prefix:
+                target = _resolve_module(".".join(prefix), repo_root)
+                if target is not None and target not in found:
+                    found.append(target)
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                target = _resolve_module(".".join(prefix + [alias.name]), repo_root)
+                if target is not None and target not in found:
                     found.append(target)
     return found
 
@@ -121,13 +149,13 @@ def list_sai_routes(root: Path = SAI_ROOT) -> list:
     Each entry is "relative-path:handler" for every function defined under
     the SAI module, with "@router.<verb>" prefixed for route-decorated
     functions, plus every entry of the ROUTES registry list.
+
+    Raises GuardError when a file cannot be parsed: an unparsable file
+    blocks enumeration instead of being silently skipped.
     """
     routes = []
     for path in sorted(Path(root).rglob("*.py")):
-        try:
-            tree = _parse(path)
-        except SyntaxError:
-            continue
+        tree = _parse(path)
         rel = str(path.relative_to(root))
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
@@ -165,7 +193,11 @@ def scan_sai_module(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> list:
 
 
 def guard_check(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> dict:
-    """Run the guard; raise AssertionError on any violation or empty module."""
+    """Run the guard; raise AssertionError on any violation or empty module.
+
+    Raise GuardError when a scanned file cannot be parsed: fail-closed,
+    the guard never passes over an unreadable file.
+    """
     repo_root = _effective_repo_root(root, Path(repo_root))
     routes = list_sai_routes(root)
     scanned = trace_dependencies(root, repo_root)

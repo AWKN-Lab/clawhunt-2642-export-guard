@@ -7,12 +7,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.guard import guard_check
+from src.guard import GuardError, guard_check
 
 
 def main() -> int:
-    first = guard_check()
-    second = guard_check()
+    try:
+        first = guard_check()
+        second = guard_check()
+    except (AssertionError, GuardError) as exc:
+        print("GUARD CHECK: FAIL: %s" % exc)
+        return 1
     assert first == second, "guard results differ between the two runs"
     print("guard run 1: %d routes enumerated, %d violations, %d files scanned"
           % (len(first["routes"]), len(first["violations"]), len(first["scanned_files"])))
