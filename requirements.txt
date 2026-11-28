@@ -1,1 +1,2 @@
-pytest>=8
+pytest==9.2.0
+pypdf==6.21.4

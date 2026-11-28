@@ -1,0 +1,13 @@
+# ClawHunt #2642 (S5-SAI-042) rework log, 2026-11-28
+# Python 3.12.3 | pytest 9.2.0 | pypdf 6.21.4
+# source command output: 2642-mutation-20261128-返工.log
+# ---
+M1 caught: tests/test_export_guard.py::test_ac1_draft_export_returns_409 failed as expected on mutated copy
+M2 caught: tests/test_export_guard.py::test_ac2_voided_quote_returns_422_quote_voided failed as expected on mutated copy
+M3 caught: tests/test_guard.py::test_ac3_guard_fails_on_sms_reference failed as expected on mutated copy
+M4 caught: tests/test_export_guard.py::test_ac4_pdf_footer_contains_proposal_no failed as expected on mutated copy
+M5 caught: tests/test_export_guard.py::test_ac4_pdf_footer_contains_export_time failed as expected on mutated copy
+M6 caught: tests/test_export_guard.py::test_ac2_claims_unchecked_returns_422 failed as expected on mutated copy
+M7 caught: tests/test_export_guard.py::test_ac2_benefit_unpublished_returns_422 failed as expected on mutated copy
+M8 caught: tests/test_export_guard.py::test_ac2_human_section_missing_returns_422 failed as expected on mutated copy
+MUTATION CHECK: PASS (8/8 caught)

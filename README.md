@@ -10,18 +10,35 @@ module.
   `app/modules/sai/routes.py`, wired to `src/export_guard.py`):
   - Precondition `status=approved` via `ensure_approved`; anything else
     returns **409 REVIEW_REQUIRED**.
+  - Reference binding: the quote must be the quote the proposal cites
+    (`proposal.quote_id == quote.quote_id`), the calc must belong to the
+    same quote (`quote_calc.quote_id`), and every `benefit_id` the proposal
+    cites must have a record that is `published`. A mismatched quote,
+    a mismatched calc, or a missing benefit returns **422** with
+    `quote_mismatch` / `benefit_missing`.
   - Chapter 7 pricing is filled from the approved `sai_quote_calc`
-    (`build_quote_table`, amounts compared against the quote calc).
+    (`build_quote_table`, amounts compared line by line against the quote
+    document's own calc record). Every `amount_cents` must already be an
+    integer — float, string and bool are refused, never coerced with
+    `int()`; a differing amount returns **422** with `amount_mismatch`.
   - Pre-export checks run again at export time; any failure returns **422**
     with reason codes: `claims_unchecked`, `human_section_missing`,
-    `quote_voided`, `benefit_unpublished`.
-  - The exported file footer carries `proposal_no` and the export time;
+    `quote_voided`, `benefit_unpublished`, plus `quote_mismatch`,
+    `benefit_missing`, `amount_not_integer`, `amount_mismatch`.
+  - The exported file carries a real footer: the PDF footer is its own
+    content-stream object at the bottom of the page; the DOCX footer is
+    `word/footer1.xml`, referenced from the section properties. Both are
+    verified with independent parsers (PyPDF for PDF, `zipfile` for DOCX);
     the export record is written to the export log.
 - Outbound guard (`src/guard.py`): enumerates every route and dependency
-  under `app/modules/sai` and asserts none references a platform mail,
-  SMS, or message-push client. Recruitment AI content may only leave the
+  under `app/modules/sai` (AST-based) and asserts none references a platform
+  mail, SMS, or message-push client — including shared modules the SAI code
+  imports, traced transitively through the import graph (currently
+  `app/shared/formatting.py`). Recruitment AI content may only leave the
   module as a file, only after review approval. There is no mail, SMS,
   WeChat, or mini-program message entry point in this module.
+  Guard scope, stated exactly: only the SAI module plus its traced local
+  imports are scanned; dynamic imports and third-party packages are not.
 
 ## Run
 
@@ -34,12 +51,22 @@ Expected output ends with `SELFTEST: PASS`.
 Individual commands:
 
 ```bash
-python3 -m pytest tests/ -q            # 30 tests
+python3 -m pytest tests/ -q            # 44 tests
 python3 scripts/mutation_check.py      # 8 mutations, all caught
-python3 scripts/check_guard.py         # guard, run twice
-python3 scripts/check_export.py        # PDF footer check
+python3 scripts/check_guard.py         # guard, run twice (3 routes, 5 files)
+python3 scripts/check_export.py        # PDF/DOCX footer check (PyPDF + zipfile)
 python3 scripts/make_manifest.py --check
 ```
+
+## Evidence
+
+`evidence/` holds the real run logs of this revision, each headed with the
+tool versions used (Python 3.12.3, pytest 9.2.0, pypdf 6.21.4):
+
+- `pytest-20261128.log` — full pytest run, 44 passed
+- `mutation-20261128.log` — mutation self-proof, 8/8 caught
+- `guard-20261128.log` — outbound guard, two runs
+- `export-check-20261128.log` — PDF/DOCX footer verification
 
 ## Layout
 
@@ -49,8 +76,11 @@ python3 scripts/make_manifest.py --check
 - `app/modules/sai/` — sample SAI module (export route + quote calc stub)
 - `data/` — fictional proposal, quote, benefits (`fictional_samples.md`)
 - `schema/export.schema.json` — shape of the export result
-- `tests/` — 30 tests covering all 4 acceptance criteria and boundaries
+- `tests/` — 44 tests covering all 4 acceptance criteria, boundaries, and
+  the 31st-batch rework (reference binding, amount comparison, real-footer
+  verification with independent parsers, shared-dependency guard counterexample)
 - `scripts/` — mutation self-proof, guard check, export check, MANIFEST tool
+- `evidence/` — real run logs of this revision (pytest, mutation, guard, export check)
 
 ## Production wiring points
 
@@ -60,6 +90,9 @@ python3 scripts/make_manifest.py --check
   footer contract (`proposal_no` + export time) and the export log write.
 - The guard's forbidden-token list must be extended to the platform's real
   client class names before production use; the scan itself stays the same.
+- Sample boundaries: in-memory storage (`EXPORT_LOG` list), stub route and
+  stub quote calculation; no real vendor endpoint and no real database are
+  contacted anywhere in this sample.
 
 ## Data
 

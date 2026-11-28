@@ -63,3 +63,29 @@ def test_ac3_guard_enumerates_routes():
     routes = list_sai_routes()
     assert any("export_endpoint" in r for r in routes)
     assert any("export_proposal" in r or "export" in r for r in routes)
+
+
+# ---- M4 (31st batch rework): shared-dependency counterexample ----
+
+def test_m4_guard_traces_shared_dependency():
+    result = guard_check()
+    assert "app/shared/formatting.py" in result["scanned_files"]
+
+
+def test_m4_guard_fails_on_shared_dependency_outbound_reference():
+    build_root = Path(__file__).resolve().parent.parent
+    tmp = Path(tempfile.mkdtemp(prefix="sai-guard-shared-"))
+    try:
+        repo = tmp / "repo"
+        shutil.copytree(
+            build_root, repo,
+            ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", ".git", ".tmp-pip"),
+        )
+        shared = repo / "app" / "shared" / "formatting.py"
+        shared.write_text(shared.read_text() + "\nclient = SmsClient()\n")
+        with pytest.raises(AssertionError) as excinfo:
+            guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "app/shared/formatting.py" in str(excinfo.value)
+        assert "SmsClient" in str(excinfo.value)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

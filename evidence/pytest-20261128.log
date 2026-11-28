@@ -1,0 +1,56 @@
+# ClawHunt #2642 (S5-SAI-042) rework log, 2026-11-28
+# Python 3.12.3 | pytest 9.2.0 | pypdf 6.21.4
+# source command output: 2642-pytest-20261128-返工.log
+# ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/hatch/workspace/goals/20/hidden_files/bid-optimize-20261127/2642-build/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/hatch/workspace/goals/20/hidden_files/bid-optimize-20261127
+collecting ... collected 44 items
+
+2642-build/tests/test_export_guard.py::test_ac1_draft_export_returns_409 PASSED [  2%]
+2642-build/tests/test_export_guard.py::test_ac1_pending_review_returns_409 PASSED [  4%]
+2642-build/tests/test_export_guard.py::test_ac1_rejected_returns_409 PASSED [  6%]
+2642-build/tests/test_export_guard.py::test_ac1_approved_passes_approval_gate PASSED [  9%]
+2642-build/tests/test_export_guard.py::test_ac1_409_code_is_review_required PASSED [ 11%]
+2642-build/tests/test_export_guard.py::test_ac2_voided_quote_returns_422_quote_voided PASSED [ 13%]
+2642-build/tests/test_export_guard.py::test_ac2_unapproved_quote_status_returns_422 PASSED [ 15%]
+2642-build/tests/test_export_guard.py::test_ac2_approved_quote_passes PASSED [ 18%]
+2642-build/tests/test_export_guard.py::test_ac2_claims_unchecked_returns_422 PASSED [ 20%]
+2642-build/tests/test_export_guard.py::test_ac2_human_section_missing_returns_422 PASSED [ 22%]
+2642-build/tests/test_export_guard.py::test_ac2_benefit_unpublished_returns_422 PASSED [ 25%]
+2642-build/tests/test_export_guard.py::test_ac2_all_failures_listed_together PASSED [ 27%]
+2642-build/tests/test_export_guard.py::test_ac2_all_checks_pass_exports_200 PASSED [ 29%]
+2642-build/tests/test_export_guard.py::test_ac4_pdf_footer_contains_proposal_no PASSED [ 31%]
+2642-build/tests/test_export_guard.py::test_ac4_pdf_footer_contains_export_time PASSED [ 34%]
+2642-build/tests/test_export_guard.py::test_ac4_docx_footer_contains_proposal_no_and_time PASSED [ 36%]
+2642-build/tests/test_export_guard.py::test_ac4_export_log_written PASSED [ 38%]
+2642-build/tests/test_export_guard.py::test_ac4_chapter7_amounts_match_quote_calc PASSED [ 40%]
+2642-build/tests/test_export_guard.py::test_ac4_quote_total_is_sum_of_lines PASSED [ 43%]
+2642-build/tests/test_export_guard.py::test_unsupported_format_returns_400 PASSED [ 45%]
+2642-build/tests/test_export_guard.py::test_empty_claims_list_passes PASSED [ 47%]
+2642-build/tests/test_export_guard.py::test_blank_human_section_counts_as_missing PASSED [ 50%]
+2642-build/tests/test_export_guard.py::test_export_endpoint_returns_409_dict PASSED [ 52%]
+2642-build/tests/test_export_guard.py::test_export_endpoint_returns_422_dict PASSED [ 54%]
+2642-build/tests/test_export_guard.py::test_m1_quote_id_mismatch_returns_422 PASSED [ 56%]
+2642-build/tests/test_export_guard.py::test_m1_calc_quote_id_mismatch_returns_422 PASSED [ 59%]
+2642-build/tests/test_export_guard.py::test_m1_missing_benefit_returns_422 PASSED [ 61%]
+2642-build/tests/test_export_guard.py::test_m1_matching_references_pass PASSED [ 63%]
+2642-build/tests/test_export_guard.py::test_m2_float_amount_refused PASSED [ 65%]
+2642-build/tests/test_export_guard.py::test_m2_string_amount_refused PASSED [ 68%]
+2642-build/tests/test_export_guard.py::test_m2_bool_amount_refused PASSED [ 70%]
+2642-build/tests/test_export_guard.py::test_m2_calc_differs_from_quote_source_refused PASSED [ 72%]
+2642-build/tests/test_export_guard.py::test_m2_matching_amounts_pass PASSED [ 75%]
+2642-build/tests/test_export_guard.py::test_m3_pdf_footer_verified_by_pypdf PASSED [ 77%]
+2642-build/tests/test_export_guard.py::test_m3_pdf_footer_in_own_stream_not_body PASSED [ 79%]
+2642-build/tests/test_export_guard.py::test_m3_docx_footer_is_real_footer_part PASSED [ 81%]
+2642-build/tests/test_guard.py::test_ac3_guard_passes_clean_module PASSED [ 84%]
+2642-build/tests/test_guard.py::test_ac3_guard_runs_twice_same_result PASSED [ 86%]
+2642-build/tests/test_guard.py::test_ac3_guard_fails_on_sms_reference PASSED [ 88%]
+2642-build/tests/test_guard.py::test_ac3_guard_fails_on_email_reference PASSED [ 90%]
+2642-build/tests/test_guard.py::test_ac3_guard_fails_on_wechat_reference PASSED [ 93%]
+2642-build/tests/test_guard.py::test_ac3_guard_enumerates_routes PASSED  [ 95%]
+2642-build/tests/test_guard.py::test_m4_guard_traces_shared_dependency PASSED [ 97%]
+2642-build/tests/test_guard.py::test_m4_guard_fails_on_shared_dependency_outbound_reference PASSED [100%]
+
+============================== 44 passed in 3.03s ==============================

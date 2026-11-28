@@ -4,14 +4,24 @@ The guard enumerates every route and dependency under app/modules/sai and
 asserts that none of them references a platform outbound client (mail, SMS,
 or message push). Export is the only permitted way content leaves the module,
 and only as a file, only after review approval.
+
+Scope, stated exactly (M4): the guard scans the SAI module source plus
+every local module the SAI code imports, traced transitively through the
+import graph (AST-based, not a fixed directory list and not a route regex).
+It does not scan the whole repository, it does not resolve dynamic imports
+(importlib, __import__, exec/eval), and it does not inspect third-party or
+installed packages. A forbidden token in a shared module that SAI imports
+is a violation; a forbidden token in a module SAI never imports is out of
+scope and is not claimed as checked.
 """
 
 from __future__ import annotations
 
-import re
+import ast
 from pathlib import Path
 
 SAI_ROOT = Path(__file__).resolve().parent.parent / "app" / "modules" / "sai"
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Any reference to a platform outbound client is a violation. The guard
 # scans source text, so a commented-out import still counts: remove it.
@@ -30,40 +40,140 @@ FORBIDDEN_TOKENS = (
     "SmsSender",
 )
 
-_DEF_RE = re.compile(r"^def (\w+)", re.MULTILINE)
-_ROUTE_RE = re.compile(r"@router\.(get|post|put|patch|delete)\(")
+
+def _parse(path: Path):
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+def _resolve_module(module: str, repo_root: Path):
+    """Resolve a dotted module name to a .py file under repo_root, or None."""
+    parts = module.split(".")
+    candidates = [
+        repo_root.joinpath(*parts).with_suffix(".py"),
+        repo_root.joinpath(*parts, "__init__.py"),
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _local_imports(path: Path, repo_root: Path) -> list:
+    """Local modules imported by one file (AST-based, incl. relative)."""
+    try:
+        tree = _parse(path)
+    except SyntaxError:
+        return []
+    found = []
+    package = path.parent.relative_to(repo_root).parts
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                target = _resolve_module(alias.name, repo_root)
+                if target is not None:
+                    found.append(target)
+        elif isinstance(node, ast.ImportFrom):
+            level = node.level or 0
+            if level:
+                base = list(package[:len(package) - level + 1]) if level <= len(package) else []
+            else:
+                base = []
+            mod = (node.module or "").split(".") if node.module else []
+            full = ".".join(base + mod)
+            if full:
+                target = _resolve_module(full, repo_root)
+                if target is not None:
+                    found.append(target)
+    return found
+
+
+def _effective_repo_root(root: Path, repo_root: Path) -> Path:
+    """Use the given repo root when the module lives under it; otherwise
+    fall back to the module's parent dir (throwaway copies in tests)."""
+    try:
+        Path(root).relative_to(repo_root)
+        return Path(repo_root)
+    except ValueError:
+        return Path(root).parent
+
+
+def trace_dependencies(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> list:
+    """Every .py file in the SAI module plus every local module it imports,
+    transitively. Returns sorted paths."""
+    root = Path(root)
+    repo_root = _effective_repo_root(root, Path(repo_root))
+    seen = set()
+    queue = [p for p in sorted(root.rglob("*.py"))]
+    while queue:
+        path = queue.pop(0)
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        for dep in _local_imports(path, repo_root):
+            if dep not in seen:
+                queue.append(dep)
+    return sorted(seen)
 
 
 def list_sai_routes(root: Path = SAI_ROOT) -> list:
-    """Enumerate every Python file and every route/def under app/modules/sai."""
+    """Enumerate routes and handlers (AST-based, not regex).
+
+    Each entry is "relative-path:handler" for every function defined under
+    the SAI module, with "@router.<verb>" prefixed for route-decorated
+    functions, plus every entry of the ROUTES registry list.
+    """
     routes = []
     for path in sorted(Path(root).rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        for match in _ROUTE_RE.finditer(text):
-            routes.append("%s:%s" % (path.relative_to(root), match.group(0)))
-        for match in _DEF_RE.finditer(text):
-            routes.append("%s:%s" % (path.relative_to(root), match.group(1)))
+        try:
+            tree = _parse(path)
+        except SyntaxError:
+            continue
+        rel = str(path.relative_to(root))
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                deco = ""
+                for d in node.decorator_list:
+                    src = ast.unparse(d)
+                    if src.startswith("router."):
+                        deco = "@" + src + " "
+                routes.append("%s:%s%s" % (rel, deco, node.name))
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "ROUTES":
+                        if isinstance(node.value, ast.List):
+                            for elt in node.value.elts:
+                                if isinstance(elt, ast.Constant):
+                                    routes.append("%s:ROUTES %s" % (rel, elt.value))
     return routes
 
 
-def scan_sai_module(root: Path = SAI_ROOT) -> list:
-    """Return violations as (relative path, line number, token) triples."""
+def scan_sai_module(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> list:
+    """Return violations as (path, line number, token) triples.
+
+    Scans the SAI module and every local module it imports (see
+    trace_dependencies). Paths are relative to repo_root so a violation in
+    a shared dependency is reported at its real location.
+    """
+    repo_root = _effective_repo_root(root, Path(repo_root))
     violations = []
-    for path in sorted(Path(root).rglob("*.py")):
+    for path in trace_dependencies(root, repo_root):
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for token in FORBIDDEN_TOKENS:
                 if token in line:
-                    violations.append((str(path.relative_to(root)), lineno, token))
+                    violations.append((str(path.relative_to(repo_root)), lineno, token))
     return violations
 
 
-def guard_check(root: Path = SAI_ROOT) -> dict:
+def guard_check(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> dict:
     """Run the guard; raise AssertionError on any violation or empty module."""
+    repo_root = _effective_repo_root(root, Path(repo_root))
     routes = list_sai_routes(root)
-    violations = scan_sai_module(root)
+    scanned = trace_dependencies(root, repo_root)
+    violations = scan_sai_module(root, repo_root)
     if not routes:
         raise AssertionError("guard: no SAI routes enumerated, refusing to pass")
     if violations:
         detail = "; ".join("%s:%s %s" % v for v in violations)
         raise AssertionError("guard: outbound client reference found: %s" % detail)
-    return {"routes": routes, "violations": violations}
+    return {"routes": routes, "violations": violations,
+            "scanned_files": [str(p.relative_to(repo_root)) for p in scanned]}
