@@ -168,3 +168,54 @@ def test_m15_list_routes_fails_on_syntax_error():
         assert "broken.py" in str(excinfo.value)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+# ---- M19 (31st batch round-3 rework): every enclosing package
+# __init__.py is traced when a submodule is resolved, because importing
+# the submodule executes that initialisation code ----
+
+def _copy_repo_with_package_inits(tmp_prefix, init_body=None):
+    """Throwaway repo copy with a top-level app/__init__.py present and an
+    SAI route reaching a shared module only via ``from app.shared import
+    extra``. The old guard traced extra.py but never the package
+    __init__.py files that importing it executes."""
+    build_root = Path(__file__).resolve().parent.parent
+    tmp = Path(tempfile.mkdtemp(prefix=tmp_prefix))
+    repo = tmp / "repo"
+    shutil.copytree(
+        build_root, repo,
+        ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", ".git", ".tmp-pip"),
+    )
+    (repo / "app" / "__init__.py").write_text('"""Top package (M19)."""\n')
+    (repo / "app" / "shared" / "extra.py").write_text(
+        '"""Shared helper reached only via from-import (M19)."""\n\n\ndef extra_value():\n    return 42\n')
+    routes = repo / "app" / "modules" / "sai" / "routes.py"
+    routes.write_text(routes.read_text().replace(
+        "from app.shared.formatting import format_proposal_no",
+        "from app.shared import extra\nfrom app.shared.formatting import format_proposal_no"))
+    if init_body is not None:
+        shared_init = repo / "app" / "shared" / "__init__.py"
+        shared_init.write_text(shared_init.read_text() + init_body)
+    return tmp, repo
+
+
+def test_m19_inits_traced():
+    tmp, repo = _copy_repo_with_package_inits("sai-guard-inits-")
+    try:
+        result = guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "app/shared/extra.py" in result["scanned_files"]
+        assert "app/__init__.py" in result["scanned_files"]
+        assert "app/shared/__init__.py" in result["scanned_files"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_m19_init_outbound_fails():
+    tmp, repo = _copy_repo_with_package_inits(
+        "sai-guard-init-outbound-", "\nclient = SmsClient()\n")
+    try:
+        with pytest.raises(AssertionError) as excinfo:
+            guard_check(repo / "app" / "modules" / "sai", repo)
+        assert "app/shared/__init__.py" in str(excinfo.value)
+        assert "SmsClient" in str(excinfo.value)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

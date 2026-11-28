@@ -471,3 +471,34 @@ def test_m14_benefit_ids_not_a_list_rejected(fixtures):
 def test_m14_valid_references_pass(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     assert pre_export_checks(proposal, quote_doc, benefits, calc) == []
+
+# ---- M18 (31st batch round-3 rework): benefit_ids missing or null is
+# refused; only an explicit empty list means no benefit is referenced ----
+
+def test_m18_benefit_ids_missing_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    del proposal["benefit_ids"]
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "benefit_id_invalid" in excinfo.value.reasons
+
+
+def test_m18_benefit_ids_none_rejected(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    proposal["benefit_ids"] = None
+    with pytest.raises(ExportError) as excinfo:
+        _export(proposal, quote_doc, calc, benefits)
+    assert excinfo.value.status == 422
+    assert "benefit_id_invalid" in excinfo.value.reasons
+
+
+def test_m18_empty_list_passes(fixtures):
+    proposal, quote_doc, calc, benefits = fixtures
+    proposal = copy.deepcopy(proposal)
+    proposal["benefit_ids"] = []
+    benefits = copy.deepcopy(benefits)
+    benefits[1]["status"] = "draft"
+    assert pre_export_checks(proposal, quote_doc, benefits, calc) == []

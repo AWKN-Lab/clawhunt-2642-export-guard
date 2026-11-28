@@ -1,0 +1,7 @@
+# ClawHunt #2642 (S5-SAI-042) rework log, 2026-11-29
+# Python 3.12.3 | pytest 9.2.0 | pypdf 6.21.4
+# source command output: 2642-export-check-20261129-第三轮返工.log
+# ---
+PDF footer (PyPDF, last line): proposal_no: PROP-2026-0117 | exported_at: 2026-11-28T11:00:00+00:00
+DOCX footer (word/footer1.xml): proposal_no: PROP-2026-0117 | exported_at: 2026-11-28T11:00:00+00:00
+PDF CHECK: PASS

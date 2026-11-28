@@ -19,6 +19,12 @@ alias as a submodule too, not just the package, so a shared dependency
 reached only through that form is still traced. A file the guard cannot
 parse blocks the guard (GuardError naming the file) instead of being
 silently skipped: fail-closed, never fail-open.
+
+Package initialisation (M19): resolving a submodule also traces every
+``__init__.py`` from the top package down to that submodule's own
+package, because importing the submodule executes that initialisation
+code — an outbound client hiding in a package ``__init__.py`` must be
+scanned too.
 """
 
 from __future__ import annotations
@@ -77,23 +83,51 @@ def _resolve_module(module: str, repo_root: Path):
     return None
 
 
+def _package_inits(target: Path, repo_root: Path) -> list:
+    """Every __init__.py from the top package down to the target's own
+    package (M19), top package first.
+
+    Importing a submodule executes each enclosing package's __init__.py,
+    so an outbound client hiding in one of them must be scanned too.
+    Returns existing files only, never the target itself.
+    """
+    inits = []
+    try:
+        rel = target.relative_to(repo_root)
+    except ValueError:
+        return inits
+    for depth in range(1, len(rel.parts)):
+        cand = repo_root.joinpath(*rel.parts[:depth], "__init__.py")
+        if cand.is_file() and cand != target and cand not in inits:
+            inits.append(cand)
+    return inits
+
+
 def _local_imports(path: Path, repo_root: Path) -> list:
     """Local modules imported by one file (AST-based, incl. relative).
 
     Raises GuardError when the file cannot be parsed: fail-closed, never
     silently skipped. ``from package import submodule`` resolves every
     alias as a submodule as well as the package itself, so a shared
-    dependency reached only through that form is still traced.
+    dependency reached only through that form is still traced. Resolving
+    a submodule also traces every enclosing package's __init__.py (M19):
+    importing it executes that initialisation code.
     """
     tree = _parse(path)
     found = []
+
+    def _add(target):
+        if target is None:
+            return
+        for cand in [target] + _package_inits(target, repo_root):
+            if cand not in found:
+                found.append(cand)
+
     package = path.parent.relative_to(repo_root).parts
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                target = _resolve_module(alias.name, repo_root)
-                if target is not None and target not in found:
-                    found.append(target)
+                _add(_resolve_module(alias.name, repo_root))
         elif isinstance(node, ast.ImportFrom):
             level = node.level or 0
             if level:
@@ -103,15 +137,11 @@ def _local_imports(path: Path, repo_root: Path) -> list:
             mod = (node.module or "").split(".") if node.module else []
             prefix = base + mod
             if prefix:
-                target = _resolve_module(".".join(prefix), repo_root)
-                if target is not None and target not in found:
-                    found.append(target)
+                _add(_resolve_module(".".join(prefix), repo_root))
             for alias in node.names:
                 if alias.name == "*":
                     continue
-                target = _resolve_module(".".join(prefix + [alias.name]), repo_root)
-                if target is not None and target not in found:
-                    found.append(target)
+                _add(_resolve_module(".".join(prefix + [alias.name]), repo_root))
     return found
 
 
@@ -131,7 +161,12 @@ def trace_dependencies(root: Path = SAI_ROOT, repo_root: Path = REPO_ROOT) -> li
     root = Path(root)
     repo_root = _effective_repo_root(root, Path(repo_root))
     seen = set()
-    queue = [p for p in sorted(root.rglob("*.py"))]
+    queue = []
+    for p in sorted(root.rglob("*.py")):
+        # M19: importing a module in this package executes the enclosing
+        # packages' __init__.py files, so they are scanned too.
+        queue.append(p)
+        queue.extend(_package_inits(p, repo_root))
     while queue:
         path = queue.pop(0)
         if path in seen or not path.is_file():

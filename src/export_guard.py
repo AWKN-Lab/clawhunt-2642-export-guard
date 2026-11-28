@@ -17,6 +17,11 @@ quote.calc, an empty/blank/non-string quote_id, or an illegal benefit_ids
 entry is refused with 422, never passed through. An empty ID binds to
 nothing, not even to another empty ID.
 
+Missing benefit reference (M18): benefit_ids absent from the proposal or
+explicitly null is refused with benefit_id_invalid, never treated as "no
+benefits cited". Only an explicit empty list [] means no benefit is
+referenced and skips reference validation.
+
 Real footers (M3): the PDF footer lives in its own content stream object,
 drawn at the bottom of the page, separate from the body stream; the DOCX
 footer lives in word/footer1.xml, referenced from the section properties.
@@ -149,9 +154,11 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
     Reference binding: the quote must be the quote the proposal cites
     (proposal.quote_id == quote.quote_id, both non-blank strings); the
     calc is always checked — a missing calc record is refused with
-    quote_calc_missing, it is not skipped; every benefit_id the
-    proposal cites must be a non-blank string with a record, and that
-    record must be published.
+    quote_calc_missing, it is not skipped; benefit_ids must be present
+    and a list (M18: absent or null is refused with benefit_id_invalid;
+    only an explicit empty list means no benefit is referenced); every
+    benefit_id the proposal cites must be a non-blank string with a
+    record, and that record must be published.
     """
     reasons = []
     if unchecked_claims(proposal):
@@ -174,7 +181,12 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
             if reason not in reasons:
                 reasons.append(reason)
     cited = proposal.get("benefit_ids")
-    if isinstance(cited, list):
+    if "benefit_ids" not in proposal or cited is None:
+        # M18: a missing field or an explicit null is not "no benefits
+        # cited" — it is a missing reference and is refused. Only an
+        # explicit empty list [] skips reference validation.
+        reasons.append(REASON_BENEFIT_ID_INVALID)
+    elif isinstance(cited, list):
         if any(not _valid_ref_id(entry) for entry in cited):
             if REASON_BENEFIT_ID_INVALID not in reasons:
                 reasons.append(REASON_BENEFIT_ID_INVALID)
@@ -189,13 +201,8 @@ def pre_export_checks(proposal: dict, quote: dict, benefits: list,
             elif record.get("status") != "published":
                 if REASON_BENEFIT_UNPUBLISHED not in reasons:
                     reasons.append(REASON_BENEFIT_UNPUBLISHED)
-    elif cited is not None:
-        reasons.append(REASON_BENEFIT_ID_INVALID)
     else:
-        for benefit in benefits or []:
-            if benefit.get("status") != "published":
-                reasons.append(REASON_BENEFIT_UNPUBLISHED)
-                break
+        reasons.append(REASON_BENEFIT_ID_INVALID)
     return reasons
 
 

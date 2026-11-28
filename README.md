@@ -27,9 +27,11 @@ module.
     `benefit_missing`, `amount_not_integer`, `amount_mismatch`,
     `quote_calc_missing` (no amount source: calc record missing, or the
     quote carries no usable calc), and `benefit_id_invalid` (an empty,
-    blank, or non-string entry in `benefit_ids`, or `benefit_ids` not a
-    list). A missing amount source is refused, never passed through, and
-    an empty quote_id binds to nothing, not even to another empty ID.
+    blank, or non-string entry in `benefit_ids`, `benefit_ids` not a
+    list, or `benefit_ids` missing or null — only an explicit empty list
+    means no benefit is referenced). A missing amount source is refused,
+    never passed through, and an empty quote_id binds to nothing, not
+    even to another empty ID.
   - The exported file carries a real footer: the PDF footer is its own
     content-stream object at the bottom of the page; the DOCX footer is
     `word/footer1.xml`, referenced from the section properties. Both are
@@ -46,6 +48,9 @@ module.
   imports are scanned; dynamic imports and third-party packages are not.
   `from package import submodule` resolves the alias as a submodule too,
   so a shared dependency reached only through that form is still traced.
+  Resolving a submodule also traces every enclosing package's
+  `__init__.py` (importing it executes that initialisation code), so an
+  outbound client hiding in package initialisation is still caught.
   A file the guard cannot parse blocks the guard (fail-closed), never
   passes by being silently skipped.
 
@@ -60,9 +65,9 @@ Expected output ends with `SELFTEST: PASS`.
 Individual commands:
 
 ```bash
-python3 -m pytest tests/ -q            # 62 tests
+python3 -m pytest tests/ -q            # 67 tests
 python3 scripts/mutation_check.py      # 8 mutations, all caught
-python3 scripts/check_guard.py         # guard, run twice (3 routes, 5 files)
+python3 scripts/check_guard.py         # guard, run twice (3 routes, 7 files)
 python3 scripts/check_export.py        # PDF/DOCX footer check (PyPDF + zipfile)
 python3 scripts/make_manifest.py --check
 ```
@@ -72,10 +77,10 @@ python3 scripts/make_manifest.py --check
 `evidence/` holds the real run logs of this revision, each headed with the
 tool versions used (Python 3.12.3, pytest 9.2.0, pypdf 6.21.4):
 
-- `pytest-20261128.log` — full pytest run, 62 passed
-- `mutation-20261128.log` — mutation self-proof, 8/8 caught
-- `guard-20261128.log` — outbound guard, two runs
-- `export-check-20261128.log` — PDF/DOCX footer verification
+- `pytest-20261129.log` — full pytest run, 67 passed
+- `mutation-20261129.log` — mutation self-proof, 8/8 caught
+- `guard-20261129.log` — outbound guard, two runs
+- `export-check-20261129.log` — PDF/DOCX footer verification
 
 ## Layout
 
@@ -85,10 +90,12 @@ tool versions used (Python 3.12.3, pytest 9.2.0, pypdf 6.21.4):
 - `app/modules/sai/` — sample SAI module (export route + quote calc stub)
 - `data/` — fictional proposal, quote, benefits (`fictional_samples.md`)
 - `schema/export.schema.json` — shape of the export result
-- `tests/` — 62 tests covering all 4 acceptance criteria, boundaries, and
+- `tests/` — 67 tests covering all 4 acceptance criteria, boundaries, and
   the 31st-batch rework (reference binding, amount comparison, real-footer
   verification with independent parsers, shared-dependency guard counterexample,
-  missing-amount-source refusal, from-import submodule tracing, parse-failure blocking)
+  missing-amount-source refusal, benefit_ids missing/null refusal,
+  from-import submodule tracing, package __init__.py tracing,
+  parse-failure blocking)
 - `scripts/` — mutation self-proof, guard check, export check, MANIFEST tool
 - `evidence/` — real run logs of this revision (pytest, mutation, guard, export check)
 
