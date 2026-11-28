@@ -41,7 +41,7 @@ def _inject_and_scan(token: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_ac3_guard_fails_on_sms_reference():
+def test_ac3_guard_fails_sms():
     violations = _inject_and_scan("SmsClient")
     assert violations, "guard missed an injected SMS client reference"
     assert any(tok == "SmsClient" for _, _, tok in violations)
@@ -72,7 +72,7 @@ def test_m4_guard_traces_shared_dependency():
     assert "app/shared/formatting.py" in result["scanned_files"]
 
 
-def test_m4_guard_fails_on_shared_dependency_outbound_reference():
+def test_m4_shared_dep_outbound_fails():
     build_root = Path(__file__).resolve().parent.parent
     tmp = Path(tempfile.mkdtemp(prefix="sai-guard-shared-"))
     try:
@@ -124,7 +124,7 @@ def test_m15_from_import_traced():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_m15_from_import_submodule_outbound_fails():
+def test_m15_from_import_outbound_fails():
     tmp, repo = _copy_repo_with_from_import(
         "sai-guard-from-import-outbound-",
         '"""Shared helper reached only via from-import (M15)."""\n\nclient = SmsClient()\n',
@@ -150,7 +150,7 @@ def _copy_repo_with_broken_file(tmp_prefix):
     return tmp, repo
 
 
-def test_m15_syntax_error_blocks_guard():
+def test_m15_syntax_error_blocks():
     tmp, repo = _copy_repo_with_broken_file("sai-guard-syntax-")
     try:
         with pytest.raises(GuardError) as excinfo:

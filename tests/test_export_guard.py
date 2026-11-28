@@ -52,7 +52,7 @@ def _export(proposal, quote_doc, calc, benefits, fmt="pdf"):
 
 # ---- AC1: unapproved export returns 409 REVIEW_REQUIRED ----
 
-def test_ac1_draft_export_returns_409(fixtures):
+def test_ac1_draft_returns_409(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["status"] = "draft"
@@ -62,7 +62,7 @@ def test_ac1_draft_export_returns_409(fixtures):
     assert excinfo.value.code == "REVIEW_REQUIRED"
 
 
-def test_ac1_pending_review_returns_409(fixtures):
+def test_ac1_pending_returns_409(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["status"] = "pending_review"
@@ -71,7 +71,7 @@ def test_ac1_pending_review_returns_409(fixtures):
     assert excinfo.value.status == 409
 
 
-def test_ac1_rejected_returns_409(fixtures):
+def test_ac1_rejected_409(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["status"] = "rejected"
@@ -96,7 +96,7 @@ def test_ac1_409_code_is_review_required(fixtures):
 
 # ---- AC2: voided quote export returns 422 with quote_voided ----
 
-def test_ac2_voided_quote_returns_422_quote_voided(fixtures):
+def test_ac2_voided_quote_422(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     quote_doc = copy.deepcopy(quote_doc)
     quote_doc["voided"] = True
@@ -178,14 +178,14 @@ def test_ac2_all_checks_pass_exports_200(fixtures):
 
 # ---- AC4: exported PDF footer carries proposal_no and export time ----
 
-def test_ac4_pdf_footer_contains_proposal_no(fixtures):
+def test_ac4_pdf_footer_no(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     result = _export(proposal, quote_doc, calc, benefits, fmt="pdf")
     text = parse_pdf_text(result["bytes"])
     assert "proposal_no: PROP-2026-0117" in text
 
 
-def test_ac4_pdf_footer_contains_export_time(fixtures):
+def test_ac4_pdf_footer_time(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     result = _export(proposal, quote_doc, calc, benefits, fmt="pdf")
     text = parse_pdf_text(result["bytes"])
@@ -275,7 +275,7 @@ def test_export_endpoint_returns_422_dict(fixtures):
 
 # ---- M1 (31st batch rework): export binds the real reference IDs ----
 
-def test_m1_quote_id_mismatch_returns_422(fixtures):
+def test_m1_quote_id_mismatch(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     quote_doc = copy.deepcopy(quote_doc)
     quote_doc["quote_id"] = "Q-2026-9999"
@@ -285,7 +285,7 @@ def test_m1_quote_id_mismatch_returns_422(fixtures):
     assert "quote_mismatch" in excinfo.value.reasons
 
 
-def test_m1_calc_quote_id_mismatch_returns_422(fixtures):
+def test_m1_calc_quote_id_mismatch(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     calc = copy.deepcopy(calc)
     calc["quote_id"] = "Q-2026-9999"
@@ -295,7 +295,7 @@ def test_m1_calc_quote_id_mismatch_returns_422(fixtures):
     assert "quote_mismatch" in excinfo.value.reasons
 
 
-def test_m1_missing_benefit_returns_422(fixtures):
+def test_m1_missing_benefit(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["benefit_ids"] = ["B-01", "B-99"]
@@ -344,7 +344,7 @@ def test_m2_bool_amount_refused(fixtures):
     assert "amount_not_integer" in excinfo.value.reasons
 
 
-def test_m2_calc_differs_from_quote_source_refused(fixtures):
+def test_m2_calc_differs_refused(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     calc = copy.deepcopy(calc)
     calc["lines"][0]["amount_cents"] = 120001
@@ -362,7 +362,7 @@ def test_m2_matching_amounts_pass(fixtures):
 
 # ---- M3 (31st batch rework): real footers, verified by independent parsers ----
 
-def test_m3_pdf_footer_verified_by_pypdf(fixtures):
+def test_m3_pdf_footer_pypdf(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     result = _export(proposal, quote_doc, calc, benefits, fmt="pdf")
     text = PdfReader(io.BytesIO(result["bytes"])).pages[0].extract_text()
@@ -370,7 +370,7 @@ def test_m3_pdf_footer_verified_by_pypdf(fixtures):
     assert text.strip().splitlines()[-1] == FOOTER
 
 
-def test_m3_pdf_footer_in_own_stream_not_body(fixtures):
+def test_m3_pdf_footer_own_stream(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     result = _export(proposal, quote_doc, calc, benefits, fmt="pdf")
     streams = _pdf_streams(result["bytes"])
@@ -379,7 +379,7 @@ def test_m3_pdf_footer_in_own_stream_not_body(fixtures):
     assert hits == [len(streams) - 1]
 
 
-def test_m3_docx_footer_is_real_footer_part(fixtures):
+def test_m3_docx_footer_part(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     result = _export(proposal, quote_doc, calc, benefits, fmt="docx")
     with zipfile.ZipFile(io.BytesIO(result["bytes"])) as zf:
@@ -404,7 +404,7 @@ def test_m14_no_calc_rejected(fixtures):
     assert "quote_calc_missing" in excinfo.value.reasons
 
 
-def test_m14_no_source_calc_rejected(fixtures):
+def test_m14_no_src_calc_rejected(fixtures):
     proposal, quote_doc, calc, benefits = fixtures
     quote_doc = copy.deepcopy(quote_doc)
     del quote_doc["calc"]
@@ -448,7 +448,7 @@ def test_m14_empty_calc_quote_id_rejected(fixtures):
 
 
 @pytest.mark.parametrize("bad_entry", ["", "   ", 123, None])
-def test_m14_bad_benefit_entry_rejected(fixtures, bad_entry):
+def test_m14_bad_benefit_rejected(fixtures, bad_entry):
     proposal, quote_doc, calc, benefits = fixtures
     proposal = copy.deepcopy(proposal)
     proposal["benefit_ids"] = ["B-01", bad_entry]
